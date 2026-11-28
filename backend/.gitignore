@@ -1,0 +1,13 @@
+# Backend local environment & secrets
+.env
+*.env
+!*.env.example
+
+# Private storage & backups
+storage/
+uploads/
+backups/
+
+# Dependencies & logs
+node_modules/
+*.log

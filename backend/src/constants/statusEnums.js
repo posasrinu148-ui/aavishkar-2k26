@@ -1,0 +1,33 @@
+export const ArtisanStatus = {
+  PENDING_VERIFICATION: 'PENDING_VERIFICATION',
+  VERIFIED: 'VERIFIED',
+  REJECTED: 'REJECTED',
+  SUSPENDED: 'SUSPENDED'
+};
+
+export const ProductStatus = {
+  DRAFT: 'DRAFT',
+  PENDING_REVIEW: 'PENDING_REVIEW',
+  APPROVED: 'APPROVED',
+  REJECTED: 'REJECTED',
+  CHANGES_REQUESTED: 'CHANGES_REQUESTED'
+};
+
+export const CertificateStatus = {
+  DRAFT: 'DRAFT',
+  ACTIVE: 'ACTIVE',
+  REVOKED: 'REVOKED'
+};
+
+export const TagStatus = {
+  PENDING_WRITE: 'PENDING_WRITE',
+  ACTIVE: 'ACTIVE',
+  DAMAGED: 'DAMAGED',
+  REVOKED: 'REVOKED'
+};
+
+export const ScanChannel = {
+  QR_CODE: 'QR_CODE',
+  NFC_TAP: 'NFC_TAP',
+  MANUAL_ENTRY: 'MANUAL_ENTRY'
+};

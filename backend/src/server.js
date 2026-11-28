@@ -1,0 +1,92 @@
+import express from 'express';
+import cors from 'cors';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { config } from './config/env.js';
+import { ensureStorageDirectories, PUBLIC_UPLOADS_DIR } from './services/storageService.js';
+import { errorHandler } from './middleware/errorHandler.js';
+import { securityHeaders } from './middleware/securityHeaders.js';
+
+// Route imports
+import authRoutes from './routes/authRoutes.js';
+import verifyRoutes from './routes/verifyRoutes.js';
+import artisanRoutes from './routes/artisanRoutes.js';
+import adminRoutes from './routes/adminRoutes.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const app = express();
+
+// Security: Disable Express fingerprint header
+app.disable('x-powered-by');
+
+// Trust reverse proxy for correct client IP detection behind cloud proxies
+app.set('trust proxy', 1);
+
+// Ensure private and upload directories exist
+ensureStorageDirectories();
+
+// Apply defensive HTTP security headers
+app.use(securityHeaders());
+
+// Hardened CORS configuration
+const allowedOrigins = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:3000',
+  'http://localhost:5000'
+];
+
+app.use(cors({
+  origin: (origin, callback) => {
+    // Allow non-browser requests or matching origins in whitelist
+    if (!origin || allowedOrigins.includes(origin) || process.env.NODE_ENV !== 'production') {
+      callback(null, true);
+    } else {
+      callback(new Error('Cross-Origin Request blocked by security policy.'));
+    }
+  },
+  credentials: true
+}));
+
+// Body parser with size bounds preventing DoS memory exhaustion
+app.use(express.json({ limit: '2mb' }));
+app.use(express.urlencoded({ extended: true, limit: '2mb' }));
+
+// Serve public evidence uploads only (photos & videos)
+// NOTE: Private identity documents in storage/private-identity/ are NEVER served statically!
+app.use('/uploads/evidence', express.static(PUBLIC_UPLOADS_DIR));
+
+// Healthcheck
+app.get('/api/health', (req, res) => {
+  res.status(200).json({
+    status: 'healthy',
+    timestamp: new Date().toISOString(),
+    service: 'Artisan Product Authentication Registry API'
+  });
+});
+
+// Mount domain routes
+app.use('/api/auth', authRoutes);
+app.use('/api/verify', verifyRoutes);
+app.use('/api/artisan', artisanRoutes);
+app.use('/api/admin', adminRoutes);
+
+// Centralized error handler
+app.use(errorHandler);
+
+// Start server if executed directly as main script
+const isMainModule = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename);
+if (isMainModule && process.env.NODE_ENV !== 'test') {
+  app.listen(config.port, () => {
+    console.log(`====================================================`);
+    console.log(`Artisan Authentication Registry API Server running`);
+    console.log(`Port: ${config.port}`);
+    console.log(`Health: http://localhost:${config.port}/api/health`);
+    console.log(`Public Verification: http://localhost:${config.port}/api/verify/:code`);
+    console.log(`====================================================`);
+  });
+}
+
+export default app;

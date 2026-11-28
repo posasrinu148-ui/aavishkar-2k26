@@ -1,0 +1,366 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum Role {
+  ARTISAN
+  ADMIN
+}
+
+enum ArtisanStatus {
+  PENDING_VERIFICATION
+  VERIFIED
+  REJECTED
+  SUSPENDED
+}
+
+enum IdentityStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum IdentityDocType {
+  AADHAAR_MOCK
+  ARTISAN_CARD
+  VOTER_ID
+  PAN_CARD
+}
+
+enum ArtisanReviewAction {
+  APPROVE
+  REJECT
+  SUSPEND
+  REQUEST_CHANGES
+}
+
+enum ProductStatus {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+  CHANGES_REQUESTED
+}
+
+enum ProductEvidenceType {
+  PHOTO_FRONT
+  PHOTO_DETAIL
+  PHOTO_WORKSHOP
+  VIDEO_PROCESS
+  DOCUMENT
+}
+
+enum ProductReviewAction {
+  APPROVE
+  REJECT
+  REQUEST_CHANGES
+}
+
+enum CertificateStatus {
+  DRAFT
+  ACTIVE
+  REVOKED
+}
+
+enum TagStatus {
+  PENDING_WRITE
+  ACTIVE
+  DAMAGED
+  REVOKED
+}
+
+enum ScanChannel {
+  QR_CODE
+  NFC_TAP
+  MANUAL_ENTRY
+}
+
+model User {
+  id                      String                 @id @default(uuid())
+  phoneNumber             String                 @unique
+  passwordHash            String?
+  role                    Role                   @default(ARTISAN)
+  createdAt               DateTime               @default(now())
+  updatedAt               DateTime               @updatedAt
+
+  // 1:1 Artisan profile (present when role == ARTISAN)
+  artisan                 Artisan?
+
+  // Reviewer relations (present when role == ADMIN)
+  identityReviewsReviewed IdentityVerification[] @relation("IdentityReviewer")
+  artisanReviews          ArtisanReview[]        @relation("ArtisanReviewer")
+  productReviews          ProductReview[]        @relation("ProductReviewer")
+
+  // Certificate issuance / revocation actions
+  certificatesIssued      Certificate[]          @relation("CertificateIssuer")
+  certificatesRevoked     Certificate[]          @relation("CertificateRevoker")
+
+  // Physical Verification Tag administrative actions
+  tagsActivated           VerificationTag[]      @relation("TagActivatedBy")
+  tagsDamaged             VerificationTag[]      @relation("TagDamagedBy")
+  tagsRevoked             VerificationTag[]      @relation("TagRevokedBy")
+
+  // Audit trail relation
+  auditLogs               AuditLog[]             @relation("AuditLogActor")
+
+  @@map("users")
+}
+
+model Artisan {
+  id                   String                @id @default(uuid())
+  userId               String                @unique
+  user                 User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  fullName             String
+  craftType            String
+  region               String
+  experienceYears      Int
+  status               ArtisanStatus         @default(PENDING_VERIFICATION)
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+
+  // 1:1 Private Identity Verification
+  identityVerification IdentityVerification?
+
+  // 1:N Review history (approvals, rejections, suspensions)
+  reviews              ArtisanReview[]
+
+  // 1:N Registered craft products
+  products             Product[]
+
+  @@map("artisans")
+}
+
+model IdentityVerification {
+  id               String          @id @default(uuid())
+  artisanId        String          @unique
+  artisan          Artisan         @relation(fields: [artisanId], references: [id], onDelete: Cascade)
+
+  documentType     IdentityDocType
+  documentNumber   String // Encrypted/masked reference (mock for hackathon)
+  documentUrl      String // Private file storage reference outside public web root
+  status           IdentityStatus  @default(PENDING)
+
+  // Review tracking and reviewer user relation
+  reviewedById     String?
+  reviewedBy       User?           @relation("IdentityReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt       DateTime?
+  reviewNote       String?
+
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  @@map("identity_verifications")
+}
+
+model ArtisanReview {
+  id         String              @id @default(uuid())
+  artisanId  String
+  artisan    Artisan             @relation(fields: [artisanId], references: [id], onDelete: Cascade)
+
+  reviewerId String
+  reviewer   User                @relation("ArtisanReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
+
+  action     ArtisanReviewAction
+  notes      String?
+  createdAt  DateTime            @default(now())
+
+  @@index([artisanId])
+  @@index([reviewerId])
+  @@map("artisan_reviews")
+}
+
+model Product {
+  id               String            @id @default(uuid())
+  artisanId        String
+  artisan          Artisan           @relation(fields: [artisanId], references: [id], onDelete: Cascade)
+
+  productCode      String            @unique // e.g. "KALAM-8842"
+  title            String
+  craftType        String
+  region           String
+  materials        String[]
+  description      String?
+  status           ProductStatus     @default(DRAFT)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  // 1:N Evidence attachments
+  evidence         ProductEvidence[]
+
+  // 1:N Council product review decisions
+  reviews          ProductReview[]
+
+  // 1:N Digital Certificate history (At most 1 ACTIVE enforced via PG partial unique index)
+  certificates     Certificate[]
+
+  // 1:N Physical NFC tag pairing history
+  tags             VerificationTag[]
+
+  // 1:N Public scan telemetry
+  scanEvents       ScanEvent[]
+
+  @@index([artisanId])
+  @@index([status])
+  @@map("products")
+}
+
+model ProductEvidence {
+  id          String              @id @default(uuid())
+  productId   String
+  product     Product             @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  fileUrl     String // Storage reference or signed CDN URL
+  fileType    ProductEvidenceType
+  caption     String?
+  uploadedAt  DateTime            @default(now())
+
+  @@index([productId])
+  @@map("product_evidences")
+}
+
+model ProductReview {
+  id         String              @id @default(uuid())
+  productId  String
+  product    Product             @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  reviewerId String
+  reviewer   User                @relation("ProductReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
+
+  action     ProductReviewAction
+  notes      String?
+  createdAt  DateTime            @default(now())
+
+  @@index([productId])
+  @@index([reviewerId])
+  @@map("product_reviews")
+}
+
+model Certificate {
+  id               String            @id @default(uuid())
+  certificateCode  String            @unique // e.g. "AUTH-2026-00019"
+  productId        String
+  product          Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  status           CertificateStatus @default(DRAFT)
+  qrPayloadUrl     String // Immutable verification URL embedded in QR
+  metadataSnapshot Json // Sanitized public snapshot (craft, region, materials - NO PII)
+
+  // Council issuance tracking
+  issuedById       String?
+  issuedBy         User?             @relation("CertificateIssuer", fields: [issuedById], references: [id], onDelete: SetNull)
+  issuedAt         DateTime?
+
+  // Revocation tracking
+  revokedById      String?
+  revokedBy        User?             @relation("CertificateRevoker", fields: [revokedById], references: [id], onDelete: SetNull)
+  revokedAt        DateTime?
+  revocationReason String?
+
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  // Related scan events
+  scanEvents       ScanEvent[]
+
+  @@index([productId])
+  @@index([status])
+  @@map("certificates")
+}
+
+model VerificationTag {
+  id               String      @id @default(uuid())
+  productId        String
+  product          Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  tagUid           String      @unique // Hardware UID: e.g. "04:A2:5F:8B:12:00:01"
+  tagType          String      @default("NTAG213")
+  status           TagStatus   @default(PENDING_WRITE)
+
+  // Administrative Activation tracking
+  activatedById    String?
+  activatedBy      User?       @relation("TagActivatedBy", fields: [activatedById], references: [id], onDelete: SetNull)
+  activatedAt      DateTime?
+
+  // Damage reporting & administrative action
+  damageReportedAt DateTime?
+  damageNote       String?
+  damagedById      String?
+  damagedBy        User?       @relation("TagDamagedBy", fields: [damagedById], references: [id], onDelete: SetNull)
+
+  // Revocation tracking
+  revokedById      String?
+  revokedBy        User?       @relation("TagRevokedBy", fields: [revokedById], references: [id], onDelete: SetNull)
+  revokedAt        DateTime?
+  revocationReason String?
+
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  // Related scan events
+  scanEvents       ScanEvent[]
+
+  @@index([productId])
+  @@index([tagUid])
+  @@map("verification_tags")
+}
+
+model ScanEvent {
+  id            String           @id @default(uuid())
+  productId     String
+  product       Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  certificateId String?
+  certificate   Certificate?     @relation(fields: [certificateId], references: [id], onDelete: SetNull)
+
+  tagId         String?
+  tag           VerificationTag? @relation(fields: [tagId], references: [id], onDelete: SetNull)
+
+  channel       ScanChannel      @default(QR_CODE)
+  ipHmac        String // HMAC-SHA256(client_ip, IP_HASH_SECRET)
+  scannedAt     DateTime         @default(now())
+
+  // Suspicious scan velocity detection (heuristic warning only)
+  isSuspicious  Boolean          @default(false)
+  flagReason    String?
+
+  @@index([productId, scannedAt])
+  @@index([ipHmac, scannedAt])
+  @@map("scan_events")
+}
+
+model OtpChallenge {
+  id           String    @id @default(uuid())
+  phoneNumber  String
+  otpHash      String // Hashed OTP (never stored in plaintext)
+  attemptCount Int       @default(0)
+  maxAttempts  Int       @default(3)
+  expiresAt    DateTime
+  consumedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([phoneNumber, createdAt])
+  @@map("otp_challenges")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  actor      User?    @relation("AuditLogActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  action     String // "IDENTITY_DOCUMENT_VIEWED", "CERTIFICATE_REVOKED", etc.
+  targetType String // "Artisan", "Product", "Certificate", "VerificationTag"
+  targetId   String
+  metadata   Json? // Operation context (excluding sensitive PII)
+  ipHmac     String? // Pseudonymized actor IP
+  createdAt  DateTime @default(now())
+
+  @@index([actorId])
+  @@index([targetType, targetId])
+  @@map("audit_logs")
+}
