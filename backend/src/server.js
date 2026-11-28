@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { config } from './config/env.js';
@@ -73,13 +74,25 @@ app.use('/api/verify', verifyRoutes);
 app.use('/api/artisan', artisanRoutes);
 app.use('/api/admin', adminRoutes);
 
+// Serve frontend in production if dist exists
+const frontendDist = path.resolve(__dirname, '../../dist');
+if (fs.existsSync(frontendDist)) {
+  app.use(express.static(frontendDist));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) {
+      return next();
+    }
+    res.sendFile(path.join(frontendDist, 'index.html'));
+  });
+}
+
 // Centralized error handler
 app.use(errorHandler);
 
 // Start server if executed directly as main script
 const isMainModule = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename);
 if (isMainModule && process.env.NODE_ENV !== 'test') {
-  app.listen(config.port, () => {
+  app.listen(config.port, '0.0.0.0', () => {
     console.log(`====================================================`);
     console.log(`Artisan Authentication Registry API Server running`);
     console.log(`Port: ${config.port}`);
