@@ -32,20 +32,33 @@ ensureStorageDirectories();
 app.use(securityHeaders());
 
 // Hardened CORS configuration
-const allowedOrigins = [
-  'http://localhost:5173',
-  'http://127.0.0.1:5173',
-  'http://localhost:3000',
-  'http://localhost:5000'
-];
+const isAllowedOrigin = (origin) => {
+  if (!origin) return true; // non-browser or same-origin requests
+  if (process.env.NODE_ENV !== 'production') return true;
+
+  try {
+    const parsed = new URL(origin);
+    const hostname = parsed.hostname;
+    if (
+      hostname === 'localhost' ||
+      hostname === '127.0.0.1' ||
+      hostname.endsWith('.railway.app') ||
+      hostname.endsWith('.up.railway.app')
+    ) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+};
 
 app.use(cors({
   origin: (origin, callback) => {
-    // Allow non-browser requests or matching origins in whitelist
-    if (!origin || allowedOrigins.includes(origin) || process.env.NODE_ENV !== 'production') {
+    if (isAllowedOrigin(origin)) {
       callback(null, true);
     } else {
-      callback(new Error('Cross-Origin Request blocked by security policy.'));
+      callback(null, false);
     }
   },
   credentials: true
